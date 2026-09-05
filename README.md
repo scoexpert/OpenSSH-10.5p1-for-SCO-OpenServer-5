@@ -117,6 +117,30 @@ PRNGD is started by `/etc/rc2.d/S85tcp`, independently of the ssh package and
 of the `SECURESHELL` switch, so disabling SCO's sshd does not take it with it.
 If PRNGD is not running, sshd fails closed on every connection.
 
+## Re-verified 5 Sep 2026, after being wrongly blamed
+
+This build was disabled on VM 101 on 24 Aug 2026 on suspicion of causing the
+guest's network to die under load. That was traced on 5 Sep to a STREAMS leak
+in OpenServer's LLC layer, triggered by Sonos XID broadcasts and worked around
+in the `vnet` driver — nothing to do with sshd. The OpenSSL build was put
+back on port 2222 and re-tested the same day, with no legacy client options:
+
+* `sntrup761x25519-sha512` kex, ed25519 host key, chacha20-poly1305
+* ed25519 **and** RSA user keys; command execution; pty session
+* 100 MB `scp` and 100 MB `sftp`, both directions, byte-identical, ~35 MB/s
+* 60 serial logins plus 8 concurrent sessions: 60/60, no cores, one listener
+  process afterwards, STREAMS pool back to baseline
+* Automatic start at boot via `openssh.init`
+
+**The dropped sessions were the stock daemon's.** Measured the same day on
+the same box: SCO's `OpenSSH_4.3p2` hangs on roughly **one login in twelve**
+and logs `fatal: Timeout before authentication` two minutes later. A packet
+capture on the hypervisor shows the guest receives and ACKs the client's
+publickey request and then sends nothing until its own timeout, so the stall
+is inside the old daemon, not the network. The 10.5p1 daemon never did it in
+80+ logins under the same conditions. Reverse DNS and PRNGD entropy were
+both checked and ruled out.
+
 ## Limitations of the minimal build
 
 The default build has no algorithm limitations worth listing: RSA, ECDSA,

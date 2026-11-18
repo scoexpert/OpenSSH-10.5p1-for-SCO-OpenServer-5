@@ -41,7 +41,7 @@ With this build, all of the above comes out of `~/.ssh/config`.
 > **Fresh SCO box?** Install
 > [curl with TLS](https://github.com/tachytelic/curl-7.88.1-for-SCO-OpenServer-5)
 > first. The full set of builds is indexed at
-> [tachytelic.net](https://tachytelic.net/2017/07/sco-openserver-5-binaries/).
+> [tachytelic.net](https://scoexpert.com/guides/sco-openserver-5-binaries/).
 
 ### Which download
 
@@ -236,7 +236,7 @@ first, which is the bootstrap entry point for all of these builds. `build.sh`
 attempts the download and stops with instructions if it fails.
 
 The rest of the userland these builds assume is indexed at
-[tachytelic.net](https://tachytelic.net/2017/07/sco-openserver-5-binaries/).
+[tachytelic.net](https://scoexpert.com/guides/sco-openserver-5-binaries/).
 
 Everything else the build needs **is** stock: `gtar` and `gmake` in
 `/usr/gnu/bin`, `patch` and `/bin/sh` from the SCO package tree, and `strip` in

@@ -1,5 +1,10 @@
 # Installing OpenSSH 10.5p1 on a live OpenServer 5.0.7 box
 
+> **On 5.0.5 or 5.0.6** there is no SCO sshd to replace, and the system needs
+> some updates and an entropy daemon first. Follow the
+> [OpenServer 5.0.5 guide](https://scoexpert.com/guides/openssh-sco-openserver-5-0-5/)
+> instead of this page.
+
 This assumes the machine already runs **SCO's own OpenSSH**: the `SCO:ssh`
 package, `OpenSSH_4.3p2 / OpenSSL 0.9.7i`, which is how OpenServer 5.0.7
 ships.
@@ -103,6 +108,8 @@ Use `Port 2222` for now. You will move it to 22 at cutover.
 Existing RSA and ECDSA keys keep working, so there is nothing to migrate.
 Append your public key to `~/.ssh/authorized_keys` on the SCO box as usual
 (`chmod 700 ~/.ssh`, `chmod 600 authorized_keys`).
+For root that is `/.ssh/authorized_keys`, since root's home directory on
+OpenServer is `/`.
 
 The host key changes, because this is a different daemon with its own keys.
 Anything pinning the old one needs re-pinning: `known_hosts`, monitoring,

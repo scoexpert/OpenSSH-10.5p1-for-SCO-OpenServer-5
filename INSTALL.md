@@ -1,5 +1,11 @@
 # Installing OpenSSH 10.5p1 on a live OpenServer 5.0.7 box
 
+This build comes from [scoexpert.com](https://scoexpert.com/), which has guides
+and support for SCO OpenServer. Other modern software for OpenServer 5, such as
+curl, OpenSSL, Python and bash, is listed on the
+[OpenServer 5 binaries page](https://scoexpert.com/guides/sco-openserver-5-binaries/).
+Downloads and build details are in the [README](README.md).
+
 > **On 5.0.5 or 5.0.6** there is no SCO sshd to replace, and the system needs
 > some updates and an entropy daemon first. Follow the
 > [OpenServer 5.0.5 guide](https://scoexpert.com/guides/openssh-sco-openserver-5-0-5/)

@@ -71,13 +71,30 @@ cd / && gunzip -c /tmp/openssh-10.5p1-sco-openssl.tar.gz | /usr/bin/tar xf -
 
 Any free UID/GID will do for the `sshd` account.
 
-To start it at boot, copy [`openssh.init`](openssh.init) to
-`/etc/init.d/openssh` and link it:
+**On a box still running SCO's own sshd, that last command will not start
+anything.** The shipped `sshd_config` leaves `Port` commented out, so sshd
+listens on 22, which `/etc/sshd` already holds. It fails to bind and exits.
+Set `Port 2222` in `/usr/local/etc/sshd_config` first and follow
+[INSTALL.md](INSTALL.md), which cuts over to 22 once the new daemon is proved.
+
+To start it at boot, install [`openssh.init`](openssh.init) as
+`/etc/init.d/openssh` and link it into the run levels:
 
 ```sh
+cp openssh.init /etc/init.d/openssh
+chmod 755 /etc/init.d/openssh
+chown root:sys /etc/init.d/openssh
+
 ln -s /etc/init.d/openssh /etc/rc2.d/S86openssh
 ln -s /etc/init.d/openssh /etc/rc0.d/K85openssh
+
+ls -lL /etc/rc2.d/S86openssh      # must resolve, not dangle
 ```
+
+Note the rename: the file is `openssh.init` here and `/etc/init.d/openssh` on
+the box. Keep the `.init` suffix and both links dangle, which nothing reports.
+The box comes up with no sshd of ours running and no error to say why, so the
+`ls -lL` above is worth running.
 
 S86 is required: it must start after PRNGD (`S85tcp` on 5.0.7).
 

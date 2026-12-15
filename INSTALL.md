@@ -96,6 +96,11 @@ IPQoS none
 PidFile /usr/local/etc/sshd.pid
 ```
 
+The shipped config already sets `IPQoS` and `PidFile`, so in practice the only
+edit here is `Port`, which ships commented out as `#Port 22`. Check all three
+rather than assuming, since a config written from upstream's sample has none of
+them.
+
 The pidfile has to be somewhere that exists. sshd defaults to
 `/var/run/sshd.pid`, and OpenServer has no `/var/run`, so without this it
 silently never writes one and stopping the daemon cleanly is awkward. SCO's own

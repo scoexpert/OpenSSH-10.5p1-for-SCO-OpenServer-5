@@ -82,10 +82,11 @@ Set `Port 2222` in `/usr/local/etc/sshd_config` first and follow
 The package route does all of the above for you, registers with Software
 Manager and can be verified and removed with `custom`.
 
+Copy the `VOL.000.*` files to a directory on the SCO box and let Software
+Manager do the work:
+
 ```sh
-/usr/local/bin/curl -LO https://github.com/scoexpert/OpenSSH-10.5p1-for-SCO-OpenServer-5/releases/download/v2.1.0/openssh-10.5p1-vols.tar.gz
-gunzip -c openssh-10.5p1-vols.tar.gz | /usr/bin/tar xf -
-/etc/custom -i -z `pwd`/openssh-10.5p1-vols -p Scoexpert:OPENSSH
+/etc/custom -i -z /u1/vols/TAPE -p Scoexpert:OPENSSH
 ```
 
 Its control script creates the `sshd` account and `/var/empty`, generates any

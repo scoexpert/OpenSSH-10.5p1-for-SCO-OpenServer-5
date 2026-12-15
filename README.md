@@ -34,7 +34,7 @@ is needed.
 
 ## Download
 
-From [Releases](https://github.com/tachytelic/OpenSSH-10.5p1-for-SCO-OpenServer-5/releases):
+From [Releases](https://github.com/scoexpert/OpenSSH-10.5p1-for-SCO-OpenServer-5/releases):
 
 | Asset | Use it if |
 |---|---|
@@ -46,7 +46,7 @@ Perl.
 
 ## Install
 
-You need [curl with TLS](https://github.com/tachytelic/curl-7.88.1-for-SCO-OpenServer-5)
+You need [curl with TLS](https://github.com/scoexpert/curl-7.88.1-for-SCO-OpenServer-5)
 to download it, or copy the tarball across some other way.
 
 **On 5.0.5 and 5.0.6**, follow the
@@ -62,7 +62,7 @@ Then:
 mkdir -p /var/empty && chown root:sys /var/empty && chmod 755 /var/empty
 
 cd /tmp
-/usr/local/bin/curl -LO https://github.com/tachytelic/OpenSSH-10.5p1-for-SCO-OpenServer-5/releases/download/v2.0.0/openssh-10.5p1-sco-openssl.tar.gz
+/usr/local/bin/curl -LO https://github.com/scoexpert/OpenSSH-10.5p1-for-SCO-OpenServer-5/releases/download/v2.0.0/openssh-10.5p1-sco-openssl.tar.gz
 cd / && gunzip -c /tmp/openssh-10.5p1-sco-openssl.tar.gz | /usr/bin/tar xf -
 
 /usr/local/bin/ssh-keygen -A
@@ -155,9 +155,9 @@ It needs:
 * **A C99 compiler.** The stock GCC 2.95.3 is too old; this build uses
   GCC 3.4.6.
 * **For the OpenSSL build only**,
-  [OpenSSL 3.5.0](https://github.com/tachytelic/OpenSSL-3.5.0-for-SCO-OpenServer-5),
+  [OpenSSL 3.5.0](https://github.com/scoexpert/OpenSSL-3.5.0-for-SCO-OpenServer-5),
   which in turn needs
-  [Perl 5.38.2](https://github.com/tachytelic/Perl-5.38.2-for-SCO-OpenServer-5)
+  [Perl 5.38.2](https://github.com/scoexpert/Perl-5.38.2-for-SCO-OpenServer-5)
   to build.
 * **A way to fetch the tarball**: the curl build above, or copy it across.
   `build.sh` stops with instructions if the download fails.

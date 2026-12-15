@@ -77,6 +77,59 @@ listens on 22, which `/etc/sshd` already holds. It fails to bind and exits.
 Set `Port 2222` in `/usr/local/etc/sshd_config` first and follow
 [INSTALL.md](INSTALL.md), which cuts over to 22 once the new daemon is proved.
 
+## As a native package
+
+The package route does all of the above for you, registers with Software
+Manager and can be verified and removed with `custom`.
+
+```sh
+/usr/local/bin/curl -LO https://github.com/scoexpert/OpenSSH-10.5p1-for-SCO-OpenServer-5/releases/download/v2.1.0/openssh-10.5p1-vols.tar.gz
+gunzip -c openssh-10.5p1-vols.tar.gz | /usr/bin/tar xf -
+/etc/custom -i -z `pwd`/openssh-10.5p1-vols -p Scoexpert:OPENSSH
+```
+
+Its control script creates the `sshd` account and `/var/empty`, generates any
+missing host keys with `ssh-keygen -A`, installs `/etc/init.d/openssh` with
+its `S86`/`K85` links, copies `sshd_config` and `ssh_config` from the shipped
+samples if they are not already there, and starts the daemon. It writes what
+it did to **`/var/adm/openssh-ccs.log`**, which is where to look afterwards,
+because `custom` is a full-screen application and a control script may not
+print anything.
+
+It deliberately does **not** start the daemon in three cases, and says so in
+that log: when PRNGD is not running, since sshd takes all its entropy from
+there; when something else already holds port 22, which on a box still running
+SCO's own sshd means ours would fail to bind and exit; and when our sshd is
+already running, where an upgrade only needs
+`/etc/init.d/openssh restart` at a convenient moment.
+
+`sshd_config` and `ssh_config` are copied into place rather than exported,
+because an administrator edits them and `custom -v` would otherwise report
+every edit as a discrepancy against the package. The samples stay as
+`sshd_config.sample` and `ssh_config.sample`.
+
+### Removing it
+
+**The package refuses to remove itself from a session its own sshd is
+serving**, and refuses before changing anything, so the component is left
+whole and still working.
+
+That is not over-caution. OpenSSH 10.x splits the daemon in two: the listener
+execs `libexec/sshd-session` for every new connection, and that file belongs
+to this component. A removal that politely left the daemon running would still
+take it away, and the result is worse than a clean stop, because the socket
+goes on accepting connections and then drops each one at
+`kex_exchange_identification`. The daemon looks alive and nobody can log in.
+On a box where this is the only sshd, that is a lockout recoverable only from
+the console.
+
+So remove it from the system console, or from a session that does not go
+through it. `custom` reports the refusal, and the reason is in the log.
+
+Removal keeps the host keys, the `sshd` account, `/var/empty` and the live
+configuration: the keys are the machine's identity and losing them makes every
+client report a changed key.
+
 To start it at boot, install [`openssh.init`](openssh.init) as
 `/etc/init.d/openssh` and link it into the run levels:
 

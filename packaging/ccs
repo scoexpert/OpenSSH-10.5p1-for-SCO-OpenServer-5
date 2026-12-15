@@ -1,0 +1,327 @@
+#
+# ccs - component control script for the OPENSSH component
+#
+# custom(ADM) runs this at the beginning and end of every phase of an install,
+# upgrade or removal. $1 is the step, $2 the keyword list, $3 the package
+# list. See ccs(CDMT).
+#
+# Two rules from that manual page shape this script. It must not write to
+# stdout or stderr, so everything is logged instead and every command is
+# redirected. And a daemon must be stopped in the PRE_UNEXPORT step.
+#
+# This component will not let itself be removed from a session its own sshd is
+# serving, and refuses before changing anything. See PRE_UNEXPORT for why
+# keeping the daemon running is not a sufficient safeguard.
+#
+# The work happens at POST_EXPORT because it depends on the export symlinks
+# under /usr/local, which do not exist until the EXPORT phase has run.
+#
+# What this package cannot simply drop in place, and so does here:
+#   the sshd privilege separation account and its /var/empty home,
+#   the host keys, which must be generated on the box and never shipped,
+#   the live sshd_config and ssh_config, copied from the shipped samples so
+#     that an administrator's edits are not owned by custom,
+#   /etc/init.d/openssh and its rc links, renamed from openssh.init,
+#   and starting the daemon, but only when that is safe.
+#
+# Written for the original Bourne shell: backticks, no $(...), no local, and
+# trap takes signal numbers.
+
+STEP=$1
+
+PREFIX=/usr/local
+SSHD=$PREFIX/sbin/sshd
+KEYGEN=$PREFIX/bin/ssh-keygen
+CONFDIR=$PREFIX/etc
+CONF=$CONFDIR/sshd_config
+CLIENTCONF=$CONFDIR/ssh_config
+INITSRC=$CONFDIR/openssh.init
+INITDST=/etc/init.d/openssh
+RCSTART=/etc/rc2.d/S86openssh
+RCSTOP=/etc/rc0.d/K85openssh
+PIDFILE=$CONFDIR/sshd.pid
+PRIVSEPDIR=/var/empty
+PRNGD_SOCKET=/etc/egd-pool
+
+# Every step of this script exits 0, for the reasons given at each one.
+# custom(ADM) turns a non-zero exit into an error dialog and halts, which on
+# an unattended box strands the install or removal half done, and nothing this
+# script reports is a failure to place the component's files.
+OK=0
+
+if [ -r /ibin/ccsSetup.sh ]
+then
+	. /ibin/ccsSetup.sh > /dev/null 2>&1
+fi
+
+# custom(ADM) on 5.0.7 does NOT set $LOGFILE for a control script. The
+# environment it passes is CCS_CUSTOM, CCS_DEBUG_COMPONENT, CCS_DEBUG_STEP,
+# SSO_SHARED_ROOT, SSO_CLIENT_ROOT, SSO_EXPORT_TARGET, CCS_PERSISTENT_STORAGE
+# on the install steps, and PATH. A script that logs only to $LOGFILE
+# therefore logs nowhere at all, so this one writes to a file of its own and
+# uses $LOGFILE as well if some other version of custom does set it.
+CCSLOG=/var/adm/openssh-ccs.log
+[ -d /var/adm ] || CCSLOG=/tmp/openssh-ccs.log
+
+log() {
+	echo "openssh ccs `date '+%Y-%m-%d %H:%M:%S'` ${CCS_DEBUG_STEP:-$STEP}: $1" \
+		>> $CCSLOG 2>/dev/null
+	if [ -n "$LOGFILE" ]
+	then
+		echo "openssh: $1" >> $LOGFILE 2>/dev/null
+	fi
+	return 0
+}
+
+# The parent of a process, read out of ps -ef, whose columns here are
+# UID PID PPID C STIME TTY TIME CMD.
+ppid_of() {
+	ps -ef 2>/dev/null | awk -v p="$1" '$2 == p { print $3; exit }'
+}
+
+# Every process that is part of the sshd we installed: the pidfile, plus
+# anything running our sshd binary.
+our_sshd_pids() {
+	pids=""
+	if [ -r $PIDFILE ]
+	then
+		pids=`cat $PIDFILE 2>/dev/null`
+	fi
+	more=`ps -ef 2>/dev/null | grep "[/]usr/local/sbin/sshd" | awk '{print $2}'`
+	echo "$pids $more"
+}
+
+# Is this very script running over a session served by the sshd we are about
+# to stop? Walk our own ancestry and look for one of its processes. Stopping
+# it in that case would kill the removal halfway through, which is the one
+# failure this package must not have.
+removal_is_over_our_own_sshd() {
+	ours=`our_sshd_pids`
+	[ -n "$ours" ] || return 1
+
+	pid=$$
+	n=0
+	while [ $n -lt 40 ]
+	do
+		[ -z "$pid" ] && return 1
+		[ "$pid" = "0" ] && return 1
+		[ "$pid" = "1" ] && return 1
+		for o in $ours
+		do
+			if [ "$pid" = "$o" ]
+			then
+				return 0
+			fi
+		done
+		pid=`ppid_of $pid`
+		n=`expr $n + 1`
+	done
+	return 1
+}
+
+# Something other than our sshd already listening on 22. netstat is the only
+# tool here that answers this without a socket of our own.
+port22_held_by_other() {
+	ours=`our_sshd_pids`
+	if [ -n "$ours" ]
+	then
+		# Our own daemon holding it is not a conflict.
+		return 1
+	fi
+	netstat -an 2>/dev/null | grep "\.22 " | grep -i listen > /dev/null 2>&1
+}
+
+case "$STEP" in
+
+POST_EXPORT)
+	# This step always exits 0. custom(ADM) turns any non-zero exit from a
+	# ccs step into an error dialog and halts, and every condition flagged
+	# below is an expected state of the box rather than a failure to place
+	# the files: no PRNGD yet, port 22 already held by SCO's own sshd, an
+	# sshd already running. The files are correct in all of them. What
+	# happened is in $CCSLOG, which is where to look after an install.
+
+	# The privilege separation account. Any free id will do; 201 is what the
+	# documentation uses, so prefer it and fall back rather than fail.
+	if grep "^sshd:" /etc/group > /dev/null 2>&1
+	then
+		log "group sshd already exists"
+	else
+		/etc/groupadd -g 201 sshd > /dev/null 2>&1 || \
+			/etc/groupadd sshd > /dev/null 2>&1
+		if grep "^sshd:" /etc/group > /dev/null 2>&1
+		then
+			log "created group sshd"
+		else
+			log "could not create group sshd; sshd will not start"
+		fi
+	fi
+
+	if grep "^sshd:" /etc/passwd > /dev/null 2>&1
+	then
+		log "user sshd already exists"
+	else
+		/etc/useradd -u 201 -g sshd -d $PRIVSEPDIR -s /bin/false \
+			-c "sshd privsep" sshd > /dev/null 2>&1 || \
+		/etc/useradd -g sshd -d $PRIVSEPDIR -s /bin/false \
+			-c "sshd privsep" sshd > /dev/null 2>&1
+		if grep "^sshd:" /etc/passwd > /dev/null 2>&1
+		then
+			log "created user sshd"
+		else
+			log "could not create user sshd; sshd will not start"
+		fi
+	fi
+
+	# The privsep chroot. It must be empty and owned by root, and CDMT
+	# cannot carry an empty directory.
+	if [ ! -d $PRIVSEPDIR ]
+	then
+		mkdir -p $PRIVSEPDIR > /dev/null 2>&1
+		log "created $PRIVSEPDIR"
+	fi
+	chown root $PRIVSEPDIR > /dev/null 2>&1
+	chgrp sys $PRIVSEPDIR > /dev/null 2>&1
+	chmod 0755 $PRIVSEPDIR > /dev/null 2>&1
+
+	# Live configuration, from the shipped samples. These are deliberately
+	# real files and not exports: an administrator edits them, and custom
+	# would otherwise report every edit as a discrepancy.
+	if [ ! -f $CONF ] && [ -r $CONF.sample ]
+	then
+		cp $CONF.sample $CONF > /dev/null 2>&1
+		chmod 0600 $CONF > /dev/null 2>&1
+		log "installed $CONF from the shipped sample"
+	fi
+	if [ ! -f $CLIENTCONF ] && [ -r $CLIENTCONF.sample ]
+	then
+		cp $CLIENTCONF.sample $CLIENTCONF > /dev/null 2>&1
+		chmod 0644 $CLIENTCONF > /dev/null 2>&1
+		log "installed $CLIENTCONF from the shipped sample"
+	fi
+
+	# Host keys. Never shipped: they are this machine's identity, and a
+	# package carrying them would give every install the same one.
+	if [ -x $KEYGEN ]
+	then
+		$KEYGEN -A > /dev/null 2>&1
+		log "generated any missing host keys"
+	else
+		log "$KEYGEN is missing, cannot generate host keys"
+	fi
+
+	# A real copy, not a symlink: /etc/init.d must keep working after the
+	# component is removed from /opt/K, and rc scripts run before any
+	# filesystem but / is guaranteed to be mounted.
+	if [ -r $INITSRC ]
+	then
+		rm -f $INITDST > /dev/null 2>&1
+		cp $INITSRC $INITDST > /dev/null 2>&1
+		if [ -f $INITDST ]
+		then
+			chmod 0755 $INITDST > /dev/null 2>&1
+			chown root $INITDST > /dev/null 2>&1
+			chgrp sys $INITDST > /dev/null 2>&1
+			log "installed $INITDST"
+
+			# S86 must be after S85tcp, which starts PRNGD: sshd
+			# takes all its entropy from there, as OpenServer has
+			# no /dev/urandom. K85 must be before K96tcp, so that
+			# networking is not torn down under live sessions.
+			rm -f $RCSTART $RCSTOP > /dev/null 2>&1
+			ln -s $INITDST $RCSTART > /dev/null 2>&1
+			ln -s $INITDST $RCSTOP > /dev/null 2>&1
+			log "linked $RCSTART and $RCSTOP"
+		else
+			log "could not copy $INITSRC to $INITDST"
+		fi
+	else
+		log "$INITSRC is missing, cannot install the init script"
+	fi
+
+	# Start it, but only where that can succeed and is wanted.
+	if [ ! -r $PRNGD_SOCKET ]
+	then
+		log "$PRNGD_SOCKET is absent, so PRNGD is not running: sshd"
+		log "takes all its entropy from there and has NOT been started"
+	elif port22_held_by_other
+	then
+		log "something else is already listening on port 22, almost"
+		log "certainly SCO's own sshd. This daemon has NOT been"
+		log "started, because it would fail to bind and exit. Set"
+		log "Port in $CONF and start $INITDST by hand; INSTALL.md"
+		log "has the cutover procedure."
+	elif [ -n "`our_sshd_pids | tr -d ' '`" ]
+	then
+		# Already running, which is the normal case for an upgrade.
+		# Starting a second one would only fail to bind and log noise.
+		log "sshd is already running; not starting another. Restart it"
+		log "when convenient to pick up the new binaries: $INITDST restart"
+	elif [ -f $INITDST ]
+	then
+		$INITDST start > /dev/null 2>&1
+		if [ -r $PIDFILE ]
+		then
+			log "started sshd, pid `cat $PIDFILE 2>/dev/null`"
+		else
+			log "sshd did not start; see $CONF and the system log"
+		fi
+	fi
+
+	exit $OK
+	;;
+
+PRE_UNEXPORT)
+	# The refusal is decided BEFORE anything is touched, and it aborts the
+	# whole removal rather than letting it proceed.
+	#
+	# Keeping sshd running is not enough on OpenSSH 10.x. The listener
+	# execs libexec/sshd-session for every new connection, and that file is
+	# one of this component's exports, so a removal that leaves the daemon
+	# up still takes away the thing it needs: the listening socket goes on
+	# accepting and then drops each connection at
+	# "kex_exchange_identification", and nobody can log in again. On a box
+	# where this is the only sshd, that is a lockout, recoverable only from
+	# the console or over telnet.
+	#
+	# So the only correct answer is not to remove it at all from a session
+	# it is serving. Exit 3 stops this component and leaves it whole:
+	# nothing removed, nothing stopped, the package still installed and
+	# working, and custom(ADM) says why.
+	if removal_is_over_our_own_sshd
+	then
+		log "REFUSING to remove: this removal is running over a session"
+		log "served by this very sshd. Removing the component takes away"
+		log "libexec/sshd-session, which the running daemon execs for"
+		log "every new connection, so no further login would be possible"
+		log "even though the daemon keeps running. Nothing has been"
+		log "changed. Remove it from the system console, or from a"
+		log "session that does not go through this daemon."
+		exit 3
+	fi
+
+	# Safe to proceed: this session does not depend on the daemon.
+	if [ -f $INITDST ]
+	then
+		$INITDST stop > /dev/null 2>&1
+		log "stopped sshd"
+	fi
+
+	rm -f $RCSTART $RCSTOP > /dev/null 2>&1
+	rm -f $INITDST > /dev/null 2>&1
+	log "removed the init script and its rc links"
+
+	# Deliberately left behind, because they are not ours to destroy:
+	# the host keys, which are the machine's identity and whose loss makes
+	# every client report a changed key; the sshd account; and
+	# $PRIVSEPDIR, which other sshd builds also use. The live sshd_config
+	# and ssh_config stay too, since they hold the administrator's edits.
+	log "left the host keys, the sshd account, $PRIVSEPDIR and the"
+	log "configuration in place; remove them by hand if they are not wanted"
+
+	exit $OK
+	;;
+
+esac
+
+exit $OK

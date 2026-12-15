@@ -19,6 +19,11 @@ set -e
 # The default needs OpenSSL 3.x installed, which itself needs Perl 5.10+:
 #   https://github.com/tachytelic/OpenSSL-3.5.0-for-SCO-OpenServer-5
 #   https://github.com/tachytelic/Perl-5.38.2-for-SCO-OpenServer-5
+# Root's umask on the build box is 0077, and a non-login shell never reads
+# /etc/profile, where SCO sets it to 022. Anything built and tarred here comes
+# out unreadable to every user but root unless this is set.
+umask 022
+
 VARIANT=openssl
 [ "$1" = "--minimal" ] && VARIANT=minimal
 
